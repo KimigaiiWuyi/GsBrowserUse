@@ -31,7 +31,7 @@ def test_quiz_page_shows_the_result() -> None:
 async def _walk() -> None:
     if install_problem():
         await install_browser(ButtonReport(CONFIG, "install"))
-    sync_install_button()
+    await sync_install_button()
     stored = CONFIG.get_config("install")
     assert isinstance(stored, GsButtonConfig)
     assert stored.data.phase == "success"

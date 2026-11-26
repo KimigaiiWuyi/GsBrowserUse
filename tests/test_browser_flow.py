@@ -18,7 +18,7 @@ from GsBrowserUse.gsbrowseruse_config.config import CONFIG, INSTALL_ENDPOINT
 from GsBrowserUse.gsbrowseruse_browser.driver import PageDriver
 from GsBrowserUse.gsbrowseruse_browser.errors import BrowserBusy
 from GsBrowserUse.gsbrowseruse_browser.actions import fill, open_url
-from GsBrowserUse.gsbrowseruse_browser.snapshot import Control, format_snapshot, resolve_control
+from GsBrowserUse.gsbrowseruse_browser.snapshot import Control, SnapshotSignals, format_snapshot, resolve_control
 
 _NEEDLE = "灵魂重合度"
 
@@ -37,7 +37,55 @@ class _Backend:
         self.stopped = True
 
 
-class _Quiz:
+class _PageBase:
+    async def goto(self, url: str) -> str:
+        return ""
+
+    def fallback_signals(self) -> SnapshotSignals:
+        return SnapshotSignals()
+
+    async def snapshot(self) -> str:
+        return ""
+
+    async def click(self, target: str) -> str:
+        return ""
+
+    async def hover(self, target: str) -> str:
+        return ""
+
+    async def drag(self, start: str, end: str) -> str:
+        return ""
+
+    async def control_type(self, target: str) -> str | None:
+        return None
+
+    async def fill_value(self, target: str, text: str) -> str:
+        return ""
+
+    async def press(self, key: str, target: str) -> str:
+        return ""
+
+    async def select(self, target: str, value: str) -> str:
+        return ""
+
+    async def scroll(self, direction: str) -> str:
+        return ""
+
+    async def wait_text(self, text: str, timeout_sec: float) -> str:
+        return ""
+
+    async def back(self) -> str:
+        return ""
+
+    async def shot(self, path: Path) -> str:
+        path.write_bytes(b"")
+        return str(path)
+
+    async def close(self) -> None:
+        return None
+
+
+class _Quiz(_PageBase):
     def __init__(self) -> None:
         self.step = -1
         self.controls: list[Control] = []
@@ -83,7 +131,7 @@ class _Quiz:
         ]
 
 
-class _Secret:
+class _Secret(_PageBase):
     def __init__(self) -> None:
         self.filled: list[str] = []
         self.controls: list[Control] = [("textbox", "密码")]
@@ -253,12 +301,12 @@ def test_same_user_reuses_the_open_page() -> None:
 
 
 def test_browser_shot_auto_registers_in_kanban(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from unittest.mock import MagicMock
-
     from sqlmodel import SQLModel
     from pydantic_ai import RunContext
     from sqlalchemy.pool import NullPool
+    from pydantic_ai.usage import RunUsage
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+    from pydantic_ai.models.test import TestModel
 
     import gsuid_core.utils.database.base_models as base_models
     from gsuid_core.ai_core.models import ToolContext
@@ -301,8 +349,11 @@ def test_browser_shot_auto_registers_in_kanban(tmp_path: Path, monkeypatch: pyte
     try:
         ev = Event(user_id="test_user_42", user_pm=0)
         tool_ctx = ToolContext(ev=ev)
-        run_ctx = MagicMock(spec=RunContext)
-        run_ctx.deps = tool_ctx
+        run_ctx: RunContext[ToolContext] = RunContext(
+            deps=tool_ctx,
+            model=TestModel(),
+            usage=RunUsage(),
+        )
 
         async def fake_shot(pool: object, key: str, path: Path) -> str:
             path.parent.mkdir(parents=True, exist_ok=True)

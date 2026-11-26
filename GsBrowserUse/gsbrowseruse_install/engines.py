@@ -10,6 +10,7 @@ from ..gsbrowseruse_config.host import system_token, machine_token, platform_lab
 
 OBSCURA_VERSION = "0.2.5"
 LIGHTPANDA_VERSION = "1.0.2"
+CHROMIUM_ENGINE_ID = "chromium"
 _OBSCURA_ROOT = f"https://github.com/h4ckf0r0day/obscura/releases/download/v{OBSCURA_VERSION}"
 _LIGHTPANDA_ROOT = f"https://github.com/lightpanda-io/browser/releases/download/{LIGHTPANDA_VERSION}"
 
@@ -132,7 +133,9 @@ class LightpandaEngine:
         os_name = system_token(system)
         arch = machine_token(machine)
         if os_name == "windows":
-            raise RuntimeError("Lightpanda 没有 Windows 安装包。请改用 Obscura，或在 Linux 环境里运行核心。")
+            raise RuntimeError(
+                "Lightpanda 没有 Windows 安装包。请改用 Obscura 或 Chromium，或在 Linux 环境里运行核心。"
+            )
         name = f"lightpanda-{arch}-{os_name}"
         return Asset(
             engine_id=self.engine_id,
@@ -164,6 +167,22 @@ OBSCURA = ObscuraEngine()
 LIGHTPANDA = LightpandaEngine()
 
 
+def is_builtin_engine(engine_id: str) -> bool:
+    return engine_id == CHROMIUM_ENGINE_ID
+
+
+def chromium_launch_args() -> list[str]:
+    """Playwright Chromium 启动参数：启用 WebGL/WebGL2（无独显时走 ANGLE SwiftShader 软渲染）。"""
+    return [
+        "--disable-blink-features=AutomationControlled",
+        "--enable-webgl",
+        "--ignore-gpu-blocklist",
+        "--use-gl=angle",
+        "--use-angle=swiftshader",
+        "--enable-unsafe-swiftshader",
+    ]
+
+
 def get_engine(engine_id: str) -> BrowserEngine:
     if engine_id == OBSCURA.engine_id:
         return OBSCURA
@@ -175,12 +194,16 @@ def get_engine(engine_id: str) -> BrowserEngine:
 def engine_label(engine_id: str) -> str:
     if engine_id == LIGHTPANDA.engine_id:
         return "Lightpanda"
+    if engine_id == CHROMIUM_ENGINE_ID:
+        return "Chromium"
     return "Obscura"
 
 
 def variant_label(variant: str) -> str:
     if variant == "stealth":
         return "隐身"
+    if variant == "builtin":
+        return "框架自带"
     return "普通"
 
 

@@ -4,11 +4,20 @@ from __future__ import annotations
 
 import time
 import asyncio
-from typing import Callable
+from typing import Callable, Protocol, runtime_checkable
 from dataclasses import dataclass
+
+from playwright.async_api import Error as PlaywrightError
+
+from gsuid_core.logger import logger
 
 from .driver import PageDriver, BrowserBackend
 from .errors import BrowserBusy
+
+
+@runtime_checkable
+class _FallbackBackend(Protocol):
+    async def open_fallback_page(self) -> PageDriver: ...
 
 
 @dataclass
@@ -16,6 +25,7 @@ class LiveSession:
     driver: PageDriver
     lock: asyncio.Lock
     touched: float
+    upgraded: bool = False
 
 
 class SessionPool:
@@ -42,6 +52,24 @@ class SessionPool:
     def mark(self, session: LiveSession) -> None:
         session.touched = self._now()
 
+    def can_upgrade(self) -> bool:
+        return isinstance(self._backend, _FallbackBackend)
+
+    async def upgrade_session(self, session: LiveSession) -> bool:
+        """在已持有 session.lock 的情况下，将会话驱动切换为备用 Chromium 页面。"""
+        if session.upgraded or not isinstance(self._backend, _FallbackBackend):
+            return False
+        new_driver: PageDriver = await self._backend.open_fallback_page()
+        old_driver = session.driver
+        session.driver = new_driver
+        session.upgraded = True
+        self.mark(session)
+        try:
+            await old_driver.close()
+        except PlaywrightError as exc:
+            logger.warning(f"[GsBrowserUse] 旧浏览器页面关闭失败，已继续迁移到 Chromium：{exc}")
+        return True
+
     def _ensure_sweeper(self) -> None:
         if self._sweeper is None:
             self._sweeper = asyncio.create_task(self._sweep_loop())
@@ -66,7 +94,7 @@ class SessionPool:
     async def acquire(self, key: str) -> LiveSession:
         self._ensure_sweeper()
         async with self._lock:
-            current = self._sessions.get(key)
+            current = self._sessions[key] if key in self._sessions else None
             if current is not None:
                 current.touched = self._now()
                 return current

@@ -1,4 +1,4 @@
-"""安装结果写在 install.json。浏览器进程只认这份清单里的程序路径。"""
+"""安装结果写在 install.json。Obscura/Lightpanda 走这份清单，Chromium 复用框架自带浏览器。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from gsuid_core.data_store import get_res_path
 
-from .engines import engine_label, variant_label
+from .engines import CHROMIUM_ENGINE_ID, engine_label, variant_label
 from ..gsbrowseruse_config.host import host_label
 from ..gsbrowseruse_config.config import ROOT, desired_engine, desired_variant
 
@@ -55,12 +55,14 @@ def status_fields(info: InstallInfo) -> dict[str, str]:
 
 
 def install_problem() -> str:
+    target = desired_engine()
+    if target == CHROMIUM_ENGINE_ID:
+        # Chromium 复用框架自带 Playwright 浏览器，运行时直接启动并校验就绪状态。
+        return ""
     info = read_manifest()
     if info is None:
         return "还没安装浏览器。请主人在插件配置里点「下载并安装」。"
-    if info["engine"] not in {"obscura", "lightpanda"}:
-        return "已安装的引擎无法识别。请再点一次下载。"
-    if info["engine"] != desired_engine():
+    if info["engine"] != target:
         return "已安装的引擎和「浏览器引擎」不一致。请再点一次下载。"
     if info["platform"] != host_label():
         return f"安装包对应 {info['platform']}，当前环境是 {host_label()}。请再点一次下载。"
@@ -91,6 +93,8 @@ def _read_one(path: Path) -> InstallInfo | None:
         if not isinstance(stored, str) or not stored:
             return None
         engine = stored
+    if engine not in {"obscura", "lightpanda"}:
+        return None
     info: InstallInfo = {
         "engine": engine,
         "version": "",

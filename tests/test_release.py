@@ -36,6 +36,11 @@ def test_asset_name(system: str, machine: str, stealth: bool, expected: str, lab
     assert asset.url.endswith("/" + expected)
 
 
+def test_windows_stealth_digest_matches_verified_release_asset() -> None:
+    asset = OBSCURA.resolve("win32", "AMD64", True)
+    assert asset.digest == "33c15a57c2c09e1bd8738bbb5d757107bded9749827d4248b7234d4bb5ed7303"
+
+
 def test_windows_arm_has_no_build() -> None:
     with pytest.raises(RuntimeError, match="x86_64"):
         OBSCURA.resolve("win32", "ARM64", False)
@@ -125,6 +130,40 @@ def test_serve_commands_stay_on_the_engine() -> None:
         Path("lightpanda"), 9, stealth=True, private_network=True, fonts="C:/fonts", proxy="http://127.0.0.1:7890"
     )
     assert lightpanda == [str(Path("lightpanda")), "serve", "--host", "127.0.0.1", "--port", "9"]
+
+
+def test_chromium_status_uses_runtime_readiness_probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from GsBrowserUse.gsbrowseruse_install.install import chromium_status
+
+    missing = tmp_path / "missing" / "chrome.exe"
+
+    async def fake_expected() -> Path:
+        return missing
+
+    monkeypatch.setattr("gsuid_core.utils.playwright_autofix._expected_chromium", fake_expected)
+    monkeypatch.setattr("gsuid_core.utils.playwright_autofix._browser_ready", lambda path: False)
+    info, problem = asyncio.run(chromium_status())
+    assert info["engine"] == "chromium"
+    assert info["path"] == str(missing)
+    assert "未就绪" in problem
+
+
+def test_legacy_chromium_manifest_is_not_an_external_install(tmp_path: Path) -> None:
+    program = tmp_path / "chrome.exe"
+    program.write_bytes(b"x")
+    raw = {
+        "engine": "chromium",
+        "version": "playwright",
+        "path": str(program),
+        "platform": "windows-x86_64",
+        "variant": "builtin",
+        "installed_at": "2026-10-27T19:27:30",
+    }
+    path = tmp_path / "install.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert _read_one(path) is None
 
 
 def test_manifest_without_engine_is_obscura(tmp_path: Path) -> None:

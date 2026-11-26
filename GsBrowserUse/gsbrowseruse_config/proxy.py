@@ -53,7 +53,7 @@ def detect_system_proxy() -> str:
     """自动检测操作系统与环境中的代理。"""
     # 1. 常见标准环境变量
     for key in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"):
-        val = os.environ.get(key, "").strip()
+        val = os.environ[key].strip() if key in os.environ else ""
         if val:
             return normalize_proxy(val)
 
@@ -63,7 +63,7 @@ def detect_system_proxy() -> str:
         for proto in ("https", "http", "all"):
             if proto in proxies and proxies[proto]:
                 return normalize_proxy(proxies[proto])
-    except Exception:
+    except OSError:
         pass
 
     # 3. Windows 平台注册表检测
@@ -91,7 +91,7 @@ def detect_system_proxy() -> str:
                     # 如果处于关闭状态但本地代理端口处于存活状态，作为 fallback 采用
                     if is_local_proxy_alive(parsed):
                         return parsed
-        except Exception:
+        except OSError:
             pass
 
     return ""

@@ -13,8 +13,9 @@ import httpx
 from gsuid_core.utils.plugins_config.button_action import ButtonReport, register_config_button
 
 from .archive import assert_digest, extract_archive
-from .engines import Asset, get_engine
+from .engines import CHROMIUM_ENGINE_ID, Asset, get_engine, is_builtin_engine
 from .manifest import BIN_DIR, InstallInfo, status_fields, write_manifest
+from ..gsbrowseruse_config.host import host_label
 from ..gsbrowseruse_config.config import ROOT, INSTALL_ENDPOINT, desired_engine, desired_variant
 
 _STAGING = ROOT / "staging"
@@ -57,6 +58,27 @@ def _require_programs(dest: Path, asset: Asset) -> None:
         raise RuntimeError("安装包里没有浏览器程序。")
 
 
+async def chromium_status() -> tuple[InstallInfo, str]:
+    """返回框架 Chromium 的真实文件状态；它不写外部引擎 install.json。"""
+    from gsuid_core.utils.playwright_autofix import _browser_ready, _expected_chromium
+
+    chromium = await _expected_chromium()
+    installed_at = ""
+    if chromium.is_file():
+        installed_at = datetime.fromtimestamp(chromium.stat().st_mtime).isoformat(timespec="seconds")
+    info: InstallInfo = {
+        "engine": CHROMIUM_ENGINE_ID,
+        "version": "playwright",
+        "path": str(chromium),
+        "platform": host_label(),
+        "variant": "builtin",
+        "installed_at": installed_at,
+    }
+    if not _browser_ready(chromium):
+        return info, "框架自带的 Playwright Chromium 未就绪。请点「下载并安装」。"
+    return info, ""
+
+
 async def _stream(url: str, dest: Path, report: ButtonReport) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     timeout = httpx.Timeout(30.0, read=600.0)
@@ -82,8 +104,28 @@ async def _stream(url: str, dest: Path, report: ButtonReport) -> None:
                         report.update(phase="running", progress=progress, message=f"正在下载，已完成 {progress}%。")
 
 
+async def _install_chromium_builtin(report: ButtonReport) -> None:
+    from gsuid_core.utils.playwright_autofix import _install_chromium
+
+    report.update(phase="running", progress=10, message="正在检查框架自带的 Playwright Chromium。")
+    info, problem = await chromium_status()
+    if problem:
+        report.update(phase="running", progress=35, message="正在执行 playwright install chromium。")
+        res = await _install_chromium()
+        if res.returncode != 0:
+            raise RuntimeError(f"Playwright Chromium 安装失败：{res.output}")
+        info, problem = await chromium_status()
+        if problem:
+            raise RuntimeError(problem)
+    report.update(phase="success", progress=100, message="已就绪（复用框架 Chromium）", fields=status_fields(info))
+
+
 async def install_browser(report: ButtonReport) -> None:
-    engine = get_engine(desired_engine())
+    selected = desired_engine()
+    if is_builtin_engine(selected):
+        await _install_chromium_builtin(report)
+        return
+    engine = get_engine(selected)
     stealth = desired_variant() == "stealth"
     asset = engine.resolve(sys.platform, platform.machine(), stealth)
     report.update(phase="running", progress=2, message=f"当前环境是 {asset.platform}，正在下载 {asset.name}。")

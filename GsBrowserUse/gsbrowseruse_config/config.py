@@ -20,17 +20,17 @@ from .host import host_label
 ROOT = get_res_path("GsBrowserUse")
 INSTALL_ENDPOINT = "/api/gs_browser_use/install"
 _HOST = host_label()
-_ENGINES = ("obscura", "lightpanda")
+_ENGINES = ("obscura", "lightpanda", "chromium")
 
 CONFIG_DEFAULT: dict[str, GSC] = {
     "install": GsButtonConfig(
         title="安装浏览器",
-        desc="按当前环境和所选引擎下载。装好以后这里会显示版本、路径和当前环境。",
+        desc="按当前环境和所选引擎下载或补装。选 Chromium 时直接复用框架自带的 Playwright Chromium。",
         data=ButtonState(),
         endpoint=INSTALL_ENDPOINT,
         label="下载并安装",
         level="primary",
-        confirm=f"当前环境是 {_HOST}。会下载这个环境对应的安装包，约 70MB。已经安装时再点一次会换成当前引擎。",
+        confirm=f"当前环境是 {_HOST}。Obscura/Lightpanda 会下载约 70MB 安装包；Chromium 会校验并补装框架自带浏览器。",
         status_fields=[
             ButtonStatusField(key="host", label="当前环境"),
             ButtonStatusField(key="engine", label="引擎"),
@@ -45,9 +45,20 @@ CONFIG_DEFAULT: dict[str, GSC] = {
     ),
     "engine": GsStrConfig(
         title="浏览器引擎",
-        desc="Obscura 支持 Windows、Linux、macOS。Lightpanda 只有 Linux 和 macOS 安装包。改完需要再点一次下载。",
+        desc=(
+            "Obscura 轻量省内存（不支持 WebGL2）；Chromium 复用框架自带的 Playwright Chromium，"
+            "完整支持 Canvas、WebGL2 与跨域 iframe；Lightpanda 仅支持 Linux/macOS。"
+        ),
         data="obscura",
-        options=["obscura", "lightpanda"],
+        options=["obscura", "lightpanda", "chromium"],
+    ),
+    "chromium_fallback": GsBoolConfig(
+        title="自动回退 Chromium",
+        desc=(
+            "使用 Obscura/Lightpanda 时，若检测到 iframe 无法读取，或页面有可见 canvas "
+            "且当前浏览器 WebGL2 不可用，自动切换至框架自带的 Chromium 重试。"
+        ),
+        data=True,
     ),
     "max_contexts": GsIntConfig(
         title="同时打开的页面数",
@@ -73,7 +84,7 @@ CONFIG_DEFAULT: dict[str, GSC] = {
     ),
     "allow_private_network": GsBoolConfig(
         title="允许访问内网",
-        desc="只对 Obscura 生效。默认关闭。打开后浏览器才能访问本机和局域网地址。",
+        desc="默认关闭。Obscura 用引擎原生开关拦截；Chromium 用页面请求拦截。Lightpanda 暂不支持该限制。",
         data=False,
     ),
     "font_dir": GsStrConfig(
@@ -126,6 +137,10 @@ def desired_engine() -> str:
     if isinstance(item, GsStrConfig) and item.data in _ENGINES:
         return item.data
     return "obscura"
+
+
+def chromium_fallback_enabled() -> bool:
+    return flag_bool("chromium_fallback", True)
 
 
 def desired_variant() -> str:
